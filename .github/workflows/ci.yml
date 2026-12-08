@@ -23,22 +23,16 @@ jobs:
         settings:
           - host: macos-latest
             target: aarch64-apple-darwin
-            build: pnpm run build -- --target aarch64-apple-darwin
           - host: macos-15-intel
             target: x86_64-apple-darwin
-            build: pnpm run build -- --target x86_64-apple-darwin
           - host: windows-latest
             target: x86_64-pc-windows-msvc
-            build: pnpm run build -- --target x86_64-pc-windows-msvc
           - host: windows-11-arm
             target: aarch64-pc-windows-msvc
-            build: pnpm run build -- --target aarch64-pc-windows-msvc
           - host: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            build: pnpm run build -- --target x86_64-unknown-linux-gnu
           - host: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
-            build: pnpm run build -- --target aarch64-unknown-linux-gnu
 
     name: build-${{ matrix.settings.target }}
     runs-on: ${{ matrix.settings.host }}
@@ -57,7 +51,7 @@ jobs:
       - name: Setup JDK 17 (for modrinth-sandbox Gradle agent)
         uses: actions/setup-java@v4
         with:
-          distribution: temurin
+          distribution: microsoft
           java-version: '17'
 
       - name: Setup Rust
@@ -78,7 +72,7 @@ jobs:
         run: pnpm install
 
       - name: Build N-API binary
-        run: ${{ matrix.settings.build }}
+        run: pnpm exec napi build --platform --release --target ${{ matrix.settings.target }}
 
       - name: Test on native host
         if: runner.os == 'macOS' || runner.os == 'Windows'
