@@ -15,6 +15,19 @@ use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use tokio::sync::Mutex as TokioMutex;
 
+static HELPER_COMMAND: StdMutex<Option<(PathBuf, Vec<OsString>)>> = StdMutex::new(None);
+
+fn make_configured_helper() -> std::process::Command {
+    if let Ok(guard) = HELPER_COMMAND.lock() {
+        if let Some((exe, args)) = guard.as_ref() {
+            let mut cmd = std::process::Command::new(exe);
+            cmd.args(args);
+            return cmd;
+        }
+    }
+    modrinth_sandbox::helper::make_default()
+}
+
 fn to_napi_err(err: impl std::fmt::Display) -> Error {
     Error::from_reason(err.to_string())
 }
@@ -555,7 +568,29 @@ impl JsSandboxEnv {
     /// Creates a real OS-backed sandbox environment (AppContainer / Seatbelt / Bubblewrap / Flatpak).
     #[napi(factory)]
     pub async fn create() -> Result<Self> {
-        let inner = SandboxEnv::new().await.map_err(to_napi_err)?;
+        let inner = SandboxEnv::with_helper(make_configured_helper)
+            .await
+            .map_err(to_napi_err)?;
+        Ok(Self { inner })
+    }
+
+    /// Creates a real OS-backed sandbox environment with a custom helper executable and prefix arguments.
+    /// Useful in Electron dev mode or Node.js where `current_exe()` (`electron.exe` / `node.exe`)
+    /// requires a script path argument before `--modrinth-sandbox-helper`.
+    #[napi(factory)]
+    pub async fn create_with_helper(executable: String, args: Vec<String>) -> Result<Self> {
+        {
+            let mut guard = HELPER_COMMAND
+                .lock()
+                .map_err(|_| Error::from_reason("helper command mutex poisoned"))?;
+            *guard = Some((
+                PathBuf::from(executable),
+                args.into_iter().map(OsString::from).collect(),
+            ));
+        }
+        let inner = SandboxEnv::with_helper(make_configured_helper)
+            .await
+            .map_err(to_napi_err)?;
         Ok(Self { inner })
     }
 
