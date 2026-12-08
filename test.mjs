@@ -13,12 +13,20 @@ assert.equal(runHelperDefault(), false)
 const env = await JsSandboxEnv.create()
 console.log('Created real JsSandboxEnv')
 
+const isWin = process.platform === 'win32'
+const executable = isWin ? 'C:\\Windows\\System32\\cmd.exe' : '/bin/echo'
+const args = isWin
+  ? ['/c', 'echo', 'hello-from-modrinth-sandbox']
+  : ['hello-from-modrinth-sandbox']
+
 const child = await env.spawn({
-  executable: '/bin/echo',
-  args: ['hello-from-modrinth-sandbox'],
+  executable,
+  args,
   stdout: 'Pipe',
   stderr: 'Pipe',
   stdin: 'Null',
+  appContainerName: isWin ? 'xmcl.sandbox.napi.test' : undefined,
+  appContainerDescription: isWin ? 'XMCL Sandbox N-API Test' : undefined,
 })
 
 console.log('Spawned child pid:', child.pid)
@@ -40,6 +48,6 @@ assert.equal(status.code, 0)
 
 // 2. Test SandboxHandle
 const handle = child.getSandboxHandle()
-assert.equal(typeof handle.isPathReadable('/bin/echo'), 'boolean')
+assert.equal(typeof handle.isPathReadable(executable), 'boolean')
 
 console.log('All @xmcl/sandbox-napi tests passed!')
