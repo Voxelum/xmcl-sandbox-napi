@@ -1,0 +1,8 @@
+target/
+.vendor/
+node_modules/
+npm/
+artifacts/
+*.node
+index.js
+index.d.ts
