@@ -1,4 +1,4 @@
-name: CI & Publish
+name: CI & Release
 
 on:
   push:
@@ -14,7 +14,6 @@ env:
 
 permissions:
   contents: write
-  id-token: write
 
 jobs:
   build:
@@ -96,54 +95,32 @@ jobs:
             index.d.ts
           if-no-files-found: error
 
-  publish:
-    name: Publish to npm
+  release:
+    name: Create GitHub Release
     runs-on: ubuntu-latest
     needs: [build]
     if: startsWith(github.ref, 'refs/tags/v')
 
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          registry-url: 'https://registry.npmjs.org'
-
-      - name: Install JS dependencies
-        run: pnpm install
-
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
-          path: artifacts
+          path: release-assets
           pattern: bindings-*
           merge-multiple: true
 
-      - name: Create npm platform packages
-        run: pnpm exec napi create-npm-dir
-
-      - name: Copy artifacts into platform packages
+      - name: Generate SHA256SUMS
+        working-directory: release-assets
         run: |
-          cp artifacts/index.js ./index.js
-          cp artifacts/index.d.ts ./index.d.ts
-          pnpm exec napi artifacts --dir artifacts
+          sha256sum *.node index.js index.d.ts > SHA256SUMS.txt
+          cat SHA256SUMS.txt
 
-      - name: Publish platform packages
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          for dir in npm/*; do
-            if [ -d "$dir" ]; then
-              (cd "$dir" && npm publish --access public)
-            fi
-          done
-
-      - name: Publish root package
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --access public
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release-assets/*.node
+            release-assets/index.js
+            release-assets/index.d.ts
+            release-assets/SHA256SUMS.txt
