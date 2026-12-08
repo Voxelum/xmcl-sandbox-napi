@@ -376,6 +376,7 @@ pub struct JsSandboxChild {
     pid: Option<u32>,
     handle: SandboxHandle,
     child: Arc<TokioMutex<SandboxChild>>,
+    kill_notify: Arc<tokio::sync::Notify>,
     stdin: Arc<StdMutex<Option<std::io::PipeWriter>>>,
     stdout: Arc<StdMutex<Option<std::io::PipeReader>>>,
     stderr: Arc<StdMutex<Option<std::io::PipeReader>>>,
@@ -392,6 +393,7 @@ impl JsSandboxChild {
             pid,
             handle,
             child: Arc::new(TokioMutex::new(child)),
+            kill_notify: Arc::new(tokio::sync::Notify::new()),
             stdin: Arc::new(StdMutex::new(stdin)),
             stdout: Arc::new(StdMutex::new(stdout)),
             stderr: Arc::new(StdMutex::new(stderr)),
@@ -426,16 +428,34 @@ impl JsSandboxChild {
     /// Waits for the child process to exit and returns its exit status.
     #[napi]
     pub async fn wait(&self) -> Result<JsSandboxExitStatus> {
+        let kill_rx = self.kill_notify.notified();
+        tokio::pin!(kill_rx);
         let mut guard = self.child.lock().await;
-        let status = guard.wait().await.map_err(to_napi_err)?;
-        Ok(status.into())
+        if let Some(status) = guard.try_wait().map_err(to_napi_err)? {
+            return Ok(status.into());
+        }
+        tokio::select! {
+            res = guard.wait() => {
+                let status = res.map_err(to_napi_err)?;
+                Ok(status.into())
+            }
+            _ = &mut kill_rx => {
+                guard.kill().await.map_err(to_napi_err)?;
+                let status = guard.wait().await.map_err(to_napi_err)?;
+                Ok(status.into())
+            }
+        }
     }
 
-    /// Forces the child process to exit.
+    /// Forces the child process to exit (even if `wait()` is currently in flight).
     #[napi]
     pub async fn kill(&self) -> Result<()> {
-        let mut guard = self.child.lock().await;
-        guard.kill().await.map_err(to_napi_err)
+        if let Ok(mut guard) = self.child.try_lock() {
+            guard.kill().await.map_err(to_napi_err)
+        } else {
+            self.kill_notify.notify_one();
+            Ok(())
+        }
     }
 
     /// Writes bytes to the child's stdin pipe (requires `stdin: "Pipe"`).
